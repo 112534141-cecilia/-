@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>公車追逐戰：無限闖關模式</title>
+    <!-- 使用 Inter 字體並載入 Tailwind CSS 腳本 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 自定義遊戲風格 */
+        :root {
+            --primary-color: #ef4444; /* Red 500 */
+            --secondary-color: #3b82f6; /* Blue 500 */
+            --bg-color: #f3f4f6; /* Gray 100 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .game-container {
+            width: 100%;
+            max-width: 400px;
+            background: white;
+            border-radius: 1.5rem; /* rounded-3xl */
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            padding: 1.5rem;
+        }
+        .progress-bar-track {
+            height: 1.5rem;
+            background-color: #e5e7eb;
+            border-radius: 9999px;
+            overflow: hidden;
+            margin-top: 0.5rem;
+            box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+        }
+        .progress-bar-fill {
+            height: 100%;
+            background-color: var(--secondary-color);
+            border-radius: 9999px;
+            transition: width 0.1s linear;
+        }
+        .timer-display {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 1rem;
+            text-align: center;
+            transition: color 0.3s ease;
+        }
+        .action-button {
+            width: 100%;
+            padding: 1rem 0;
+            background-color: var(--primary-color);
+            color: white;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 0.75rem;
+            cursor: pointer;
+            transition: background-color 0.15s ease-in-out, transform 0.1s;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .action-button:hover:not(:disabled) {
+            background-color: #dc2626; /* Red 600 */
+        }
+        .action-button:active:not(:disabled) {
+            transform: scale(0.98);
+        }
+        .action-button:disabled {
+            background-color: #9ca3af; /* Gray 400 */
+            cursor: not-allowed;
+        }
+        .message-box {
+            padding: 1rem;
+            border-radius: 0.75rem;
+            margin-top: 1rem;
+            font-weight: bold;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+        .message-box.visible {
+            opacity: 1;
+        }
+        .win {
+            background-color: #d1fae5; /* Green 100 */
+            color: #059669; /* Green 600 */
+        }
+        .lose {
+            background-color: #fee2e2; /* Red 100 */
+            color: #ef4444; /* Red 500 */
+        }
+        .run-icon {
+            display: inline-block;
+            margin-right: 0.5rem;
+            animation: running 0.5s infinite alternate;
+        }
+
+        @keyframes running {
+            from {
+                transform: translateY(0px);
+            }
+            to {
+                transform: translateY(-5px);
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h1 class="text-3xl font-extrabold text-center text-gray-800 mb-6">🚌 公車追逐戰：無限闖關模式 🏃</h1>
+
+    <!-- 遊戲資訊區塊 -->
+    <div class="flex justify-between items-center mb-4">
+        <!-- 關卡顯示 -->
+        <div class="text-xl font-extrabold text-blue-600">
+            🏁 第 <span id="levelDisplay">1</span> 關
+        </div>
+        <div class="text-lg font-semibold text-gray-600">
+            ⏰ 剩餘時間:
+        </div>
+        <div id="timerDisplay" class="timer-display text-red-500">
+            --
+        </div>
+    </div>
+
+    <!-- 進度條 -->
+    <div class="mb-6">
+        <p class="text-sm font-medium text-gray-700 mb-1">
+            到達公車站 (距離: <span id="distanceRemaining">--</span>m)
+        </p>
+        <div class="progress-bar-track">
+            <div id="progressBar" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-xs text-gray-500 mt-1">
+            <span>起點</span>
+            <span>公車站</span>
+        </div>
+    </div>
+
+    <!-- 操作按鈕 -->
+    <button id="actionButton" class="action-button">
+        <span id="runIcon" class="run-icon">💨</span> 快跑！點擊狂奔！
+    </button>
+
+    <!-- 訊息區塊 -->
+    <div id="messageBox" class="message-box">
+        <!-- 遊戲結果訊息將顯示在這裡 -->
+    </div>
+
+    <!-- 重新開始/下一關按鈕 (隱藏直到遊戲結束) -->
+    <button id="restartButton" class="action-button mt-4 hidden" onclick="startGame()">
+        🔄 開始挑戰
+    </button>
+</div>
+
+<script type="module">
+    // 動態難度調整設定
+    const START_DISTANCE = 100; // 初始距離 (米)
+    const DISTANCE_INCREMENT = 5; // 每級增加的距離 (米)
+    
+    const START_TIME = 10;      // 初始時間 (秒)
+    const TIME_DECREMENT = 0.05; // 每級減少的時間 (秒)
+    const MIN_TIME = 5.0;        // 時間下限 (秒)
+
+    const START_FATIGUE = 0.5;   // 初始疲勞度 (每 0.1s 後退距離)
+    const FATIGUE_INCREMENT = 0.015; // 每級增加的疲勞度
+
+    const START_RUN_BASE = 5;    // 初始基礎點擊效果
+    const RUN_BASE_INCREMENT = 0.05; // 每級增加的點擊效果
+    const RANDOM_RUN_BONUS = 3;  // 隨機加成不變 (增加不確定性)
+
+    const UPDATE_INTERVAL = 100; // 遊戲更新間隔 (毫秒)
+
+    // Game State Variables
+    let currentLevelIndex = 0; // 0-based index. Level number is index + 1
+    let distanceRemaining;
+    let timeRemaining;
+    let gameInterval = null;
+    let isGameActive = false;
+
+    // 動態關卡參數 (會在 startGame 時設定)
+    let CURRENT_LEVEL_DISTANCE;
+    let CURRENT_LEVEL_FATIGUE_RATE;
+    let CURRENT_LEVEL_RUN_BASE;
+    let CURRENT_LEVEL_RANDOM_RUN_BONUS = RANDOM_RUN_BONUS; // 保持隨機加成不變
+
+    // DOM Elements
+    const levelDisplay = document.getElementById('levelDisplay');
+    const timerDisplay = document.getElementById('timerDisplay');
+    const distanceRemainingSpan = document.getElementById('distanceRemaining');
+    const progressBar = document.getElementById('progressBar');
+    const actionButton = document.getElementById('actionButton');
+    const restartButton = document.getElementById('restartButton');
+    const messageBox = document.getElementById('messageBox');
+    const runIcon = document.getElementById('runIcon');
+
+    /**
+     * 根據關卡編號生成難度配置
+     * @param {number} level - 關卡編號 (1, 2, 3, ...)
+     * @returns {object} 關卡配置
+     */
+    function getLevelConfig(level) {
+        const adjustment = level - 1; // 調整值，第 1 關為 0
+        
+        // 距離：線性增加
+        const distance = START_DISTANCE + adjustment * DISTANCE_INCREMENT;
+        
+        // 時間：線性減少，有下限
+        let time = START_TIME - adjustment * TIME_DECREMENT;
+        time = Math.max(time, MIN_TIME); // 時間不會低於 5.0 秒
+
+        // 疲勞度：線性增加
+        const fatigue = START_FATIGUE + adjustment * FATIGUE_INCREMENT;
+
+        // 點擊效果：線性微幅增加 (讓遊戲不至於完全無法玩)
+        const runBase = START_RUN_BASE + adjustment * RUN_BASE_INCREMENT;
+
+        return {
+            id: level,
+            distance: distance,
+            time: time,
+            fatigue: fatigue,
+            runBase: runBase
+        };
+    }
+
+
+    /**
+     * 更新遊戲介面 (進度條、計時器、關卡顯示)
+     */
+    function updateUI() {
+        const currentLevel = currentLevelIndex + 1; // 顯示給玩家的關卡數
+
+        // 更新關卡資訊
+        levelDisplay.textContent = currentLevel;
+
+        // 更新計時器
+        timerDisplay.textContent = timeRemaining.toFixed(2);
+        
+        // 動態時間警示
+        if (timeRemaining < 2) {
+            timerDisplay.classList.remove('text-red-500', 'text-yellow-600');
+            timerDisplay.classList.add('text-red-700', 'animate-pulse');
+        } else if (timeRemaining < 4) {
+             timerDisplay.classList.remove('text-red-500', 'text-red-700', 'animate-pulse');
+             timerDisplay.classList.add('text-yellow-600');
+        }
+        else {
+            timerDisplay.classList.remove('text-red-700', 'text-yellow-600', 'animate-pulse');
+            timerDisplay.classList.add('text-red-500');
+        }
+
+        // 更新剩餘距離 (避免顯示負數)
+        distanceRemainingSpan.textContent = Math.max(0, distanceRemaining).toFixed(0);
+
+        // 更新進度條
+        const progressPercentage = ((CURRENT_LEVEL_DISTANCE - distanceRemaining) / CURRENT_LEVEL_DISTANCE) * 100;
+        progressBar.style.width = `${Math.min(100, Math.max(0, progressPercentage))}%`;
+
+        // 進度條顏色變化
+        if (progressPercentage > 80) {
+            progressBar.style.backgroundColor = '#10b981'; // Green (快到了)
+        } else if (progressPercentage > 40) {
+            progressBar.style.backgroundColor = '#f59e0b'; // Yellow (還行)
+        } else {
+            progressBar.style.backgroundColor = '#3b82f6'; // Blue (剛開始)
+        }
+    }
+
+    /**
+     * 遊戲主循環
+     */
+    function gameLoop() {
+        if (!isGameActive) return;
+
+        // 1. 時間流逝
+        timeRemaining -= (UPDATE_INTERVAL / 1000);
+
+        // 2. 距離衰減/疲勞 (後退)
+        distanceRemaining += CURRENT_LEVEL_FATIGUE_RATE; 
+
+        // 3. 檢查勝利條件
+        if (distanceRemaining <= 0) {
+            endGame(true);
+            return;
+        }
+
+        // 4. 檢查失敗條件
+        if (timeRemaining <= 0) {
+            endGame(false);
+            return;
+        }
+
+        // 5. 更新 UI
+        updateUI();
+    }
+
+    /**
+     * 處理玩家點擊 (跑步加速)
+     */
+    function handleRun() {
+        if (!isGameActive) return;
+
+        // 每次點擊減少的距離：基礎值 + 隨機加成 (使用當前關卡參數)
+        const runEffect = CURRENT_LEVEL_RUN_BASE + (Math.random() * CURRENT_LEVEL_RANDOM_RUN_BONUS);
+        distanceRemaining -= runEffect;
+
+        timeRemaining = Math.max(0, timeRemaining); // 確保時間不會意外變成負數
+
+        // 視覺回饋：稍微縮小按鈕
+        actionButton.classList.add('action-button:active');
+        setTimeout(() => actionButton.classList.remove('action-button:active'), 100);
+
+        updateUI();
+
+        // 重新檢查勝利條件 (因為距離可能剛好達到 0)
+        if (distanceRemaining <= 0) {
+            endGame(true);
+        }
+    }
+
+    /**
+     * 結束遊戲
+     * @param {boolean} isWin - 是否勝利
+     */
+    function endGame(isWin) {
+        clearInterval(gameInterval);
+        isGameActive = false;
+
+        actionButton.disabled = true;
+        runIcon.style.animation = 'none'; // 停止跑步動畫
+
+        messageBox.classList.remove('win', 'lose', 'visible');
+        restartButton.classList.remove('hidden');
+        
+        // 確保結束時 UI 狀態正確
+        timerDisplay.classList.remove('text-red-700', 'text-yellow-600', 'animate-pulse');
+        timerDisplay.classList.add('text-red-500');
+
+
+        if (isWin) {
+            // 闖關成功，進入下一關
+            const remainingMillis = Math.floor(timeRemaining * 1000);
+            messageBox.textContent = `✅ 闖關成功！你以 ${remainingMillis} 毫秒的優勢趕上了第 ${currentLevelIndex + 1} 關的公車！`;
+            messageBox.classList.add('win', 'visible');
+            
+            currentLevelIndex++; // 推進關卡
+            restartButton.textContent = `🚀 進入下一關 (第 ${currentLevelIndex + 1} 關)`;
+            restartButton.onclick = startGame; // 設定為啟動新關卡
+            
+        } else {
+            // 挑戰失敗
+            const finalLevel = currentLevelIndex + 1;
+            messageBox.textContent = `❌ 公車開走了！你在第 ${finalLevel} 關挑戰失敗，需要點擊得更快！`;
+            messageBox.classList.add('lose', 'visible');
+            timerDisplay.textContent = '0.00'; 
+            
+            currentLevelIndex = 0; // 失敗從第一關重頭開始
+            restartButton.textContent = `🔄 從第 1 關重新開始`;
+            restartButton.onclick = startGame; 
+        }
+        updateUI();
+    }
+
+    /**
+     * 初始化/開始遊戲
+     */
+    window.startGame = function() {
+        const currentLevel = currentLevelIndex + 1;
+        const levelConfig = getLevelConfig(currentLevel);
+
+        // 設定動態參數
+        CURRENT_LEVEL_DISTANCE = levelConfig.distance;
+        CURRENT_LEVEL_FATIGUE_RATE = levelConfig.fatigue;
+        CURRENT_LEVEL_RUN_BASE = levelConfig.runBase;
+        
+        // 重置狀態
+        distanceRemaining = CURRENT_LEVEL_DISTANCE;
+        timeRemaining = levelConfig.time;
+        isGameActive = true;
+
+        // 清除舊的計時器
+        if (gameInterval) {
+            clearInterval(gameInterval);
+        }
+
+        // 重設 UI
+        actionButton.disabled = false;
+        restartButton.classList.add('hidden');
+        messageBox.classList.remove('win', 'lose', 'visible');
+        runIcon.style.animation = 'running 0.5s infinite alternate';
+        
+        // 重設計時器顏色
+        timerDisplay.classList.remove('text-red-700', 'text-yellow-600', 'animate-pulse');
+        timerDisplay.classList.add('text-red-500');
+
+        // 如果是從第 1 關開始，重設按鈕文字
+        if (currentLevel === 1) {
+             messageBox.textContent = `挑戰開始！你的目標是趕上第 ${currentLevel} 關公車。`;
+             messageBox.classList.add('visible');
+             messageBox.classList.remove('win', 'lose');
+        }
+        
+        // 初始更新
+        updateUI();
+
+        // 啟動遊戲主循環
+        gameInterval = setInterval(gameLoop, UPDATE_INTERVAL);
+    }
+
+    // 事件監聽器
+    actionButton.addEventListener('click', handleRun);
+
+    // 頁面加載完成後啟動遊戲
+    window.onload = startGame;
+</script>
+</body>
+</html>
